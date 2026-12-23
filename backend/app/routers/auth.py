@@ -50,7 +50,7 @@ def login(
     settings: SettingsDep,
 ) -> User:
     validate_origin(request, settings)
-    user = authenticate(db, str(payload.email), payload.password)
+    user = authenticate(db, str(payload.email), payload.password, settings)
     session_token, csrf_token, _ = create_session(
         db,
         user=user,

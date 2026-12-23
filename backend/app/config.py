@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     session_cookie_name: str = "campus_session"
     csrf_cookie_name: str = "campus_csrf"
     session_ttl_hours: int = Field(default=12, ge=1, le=168)
+    login_failure_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_max_failures: int = Field(default=5, ge=1, le=100)
+    login_lockout_minutes: int = Field(default=15, ge=1, le=1440)
 
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: str | None = None

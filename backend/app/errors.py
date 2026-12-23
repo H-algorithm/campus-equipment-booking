@@ -17,6 +17,7 @@ class AppError(Exception):
         *,
         type_uri: str = "about:blank",
         errors: list[dict[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(detail)
         self.status_code = status_code
@@ -24,6 +25,7 @@ class AppError(Exception):
         self.detail = detail
         self.type_uri = type_uri
         self.errors = errors
+        self.headers = headers
 
 
 def problem_payload(
@@ -82,6 +84,7 @@ def install_exception_handlers(app: FastAPI) -> None:
             exc.detail,
             type_uri=exc.type_uri,
             errors=exc.errors,
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -166,4 +169,23 @@ def invalid(detail: str, *, errors: list[dict[str, Any]] | None = None) -> AppEr
         detail,
         type_uri="urn:campus-booking:problem:validation",
         errors=errors,
+    )
+
+
+def too_many_requests(detail: str, *, retry_after_seconds: int) -> AppError:
+    return AppError(
+        429,
+        "Too many requests",
+        detail,
+        type_uri="urn:campus-booking:problem:rate-limit",
+        headers={"Retry-After": str(max(1, retry_after_seconds))},
+    )
+
+
+def service_unavailable(detail: str) -> AppError:
+    return AppError(
+        503,
+        "Service unavailable",
+        detail,
+        type_uri="urn:campus-booking:problem:service-unavailable",
     )

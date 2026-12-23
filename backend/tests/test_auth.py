@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.database import utcnow
-from app.models import Role
+from app.models import LoginAttempt, Role
 from app.models import Session as AuthSession
 from tests.conftest import (
     ORIGIN,
@@ -112,6 +112,83 @@ def test_inactive_user_and_expired_session_cannot_authenticate(context: TestCont
         stored.expires_at = utcnow() - timedelta(seconds=1)
         db.commit()
     assert context.client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_login_attempts_lock_account_and_return_retry_after(context: TestContext) -> None:
+    with context.session_factory() as db:
+        create_user(db, email="student@example.edu")
+
+    client = context.client
+    responses = [
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "STUDENT@example.edu", "password": "wrong"},
+            headers={"Origin": ORIGIN},
+        )
+        for _ in range(5)
+    ]
+    assert [response.status_code for response in responses] == [401, 401, 401, 401, 429]
+    assert all(
+        response.headers["content-type"].startswith("application/problem+json")
+        for response in responses
+    )
+    assert "Retry-After" not in responses[3].headers
+    assert int(responses[4].headers["Retry-After"]) > 0
+
+    locked_correct_password = client.post(
+        "/api/v1/auth/login",
+        json={"email": "student@example.edu", "password": TEST_PASSWORD},
+        headers={"Origin": ORIGIN},
+    )
+    assert locked_correct_password.status_code == 429
+    assert locked_correct_password.json()["type"] == "urn:campus-booking:problem:rate-limit"
+    assert int(locked_correct_password.headers["Retry-After"]) > 0
+
+    with context.session_factory() as db:
+        attempts = list(db.scalars(select(LoginAttempt)).all())
+        assert len(attempts) == 5
+        assert {attempt.email for attempt in attempts} == {"student@example.edu"}
+        expired_at = utcnow() - timedelta(minutes=16)
+        for attempt in attempts:
+            attempt.created_at = expired_at
+        db.commit()
+
+    login(client, "student@example.edu")
+    with context.session_factory() as db:
+        assert db.scalar(select(LoginAttempt.id).limit(1)) is None
+
+
+def test_successful_login_clears_failed_attempts(context: TestContext) -> None:
+    with context.session_factory() as db:
+        create_user(db, email="student@example.edu")
+
+    for _ in range(2):
+        response = context.client.post(
+            "/api/v1/auth/login",
+            json={"email": "student@example.edu", "password": "wrong"},
+            headers={"Origin": ORIGIN},
+        )
+        assert response.status_code == 401
+
+    login(context.client, "student@example.edu")
+    with context.session_factory() as db:
+        assert db.scalar(select(LoginAttempt.id).limit(1)) is None
+
+
+def test_unknown_email_attempts_are_also_rate_limited(context: TestContext) -> None:
+    responses = [
+        context.client.post(
+            "/api/v1/auth/login",
+            json={"email": "missing@example.edu", "password": "wrong"},
+            headers={"Origin": ORIGIN},
+        )
+        for _ in range(5)
+    ]
+    assert [response.status_code for response in responses] == [401, 401, 401, 401, 429]
+    with context.session_factory() as db:
+        attempts = list(db.scalars(select(LoginAttempt)).all())
+        assert len(attempts) == 5
+        assert {attempt.email for attempt in attempts} == {"missing@example.edu"}
 
 
 def test_bootstrap_admin_is_idempotent(context: TestContext) -> None:

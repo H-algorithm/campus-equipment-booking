@@ -21,5 +21,24 @@ export default defineConfig({
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     setupFiles: "./src/test/setup.ts",
     css: true,
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "html"],
+      reportsDirectory: "./coverage",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "src/**/*.{test,spec}.{ts,tsx}",
+        "src/test/**",
+        "src/api/schema.d.ts",
+        "src/api/types.ts",
+        "src/main.tsx",
+      ],
+      thresholds: {
+        lines: 40,
+        functions: 45,
+        statements: 40,
+        branches: 65,
+      },
+    },
   },
 });

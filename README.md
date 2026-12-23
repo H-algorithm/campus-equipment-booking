@@ -10,7 +10,8 @@
 - 维护管理：为所负责设备创建、编辑和删除维护窗口。
 - 后台管理：管理系统用户、重置密码、撤销会话、维护设备和分配设备管理员。
 - 审计追踪：记录登录、用户管理、设备变更、维护变更和预约状态流转。
-- 安全基线：服务端会话、HttpOnly Cookie、CSRF 校验、来源校验、密码哈希、权限校验和会话撤销。
+- 登录保护：按规范化邮箱记录失败尝试，窗口内连续失败后返回 `429` 和 `Retry-After`，成功登录会清除失败记录。
+- 安全基线：服务端会话、HttpOnly Cookie、CSRF 校验、来源校验、密码哈希、权限校验、会话撤销、安全响应头和严格的 Web 内容安全策略。
 
 ## 角色与权限
 
@@ -61,6 +62,22 @@ Browser
 ├─ docker-compose.yml
 └─ .env.example
 ```
+
+## 界面预览
+
+| 设备目录 | 预约时段检查 |
+| --- | --- |
+| ![合成测试设备目录](docs/screenshots/equipment-catalog.png) | ![合成测试预约对话框](docs/screenshots/reservation-dialog.png) |
+
+| 设备管理员预约流程 | 审计日志 |
+| --- | --- |
+| ![合成测试设备管理员预约流程](docs/screenshots/manager-reservations.png) | ![合成测试审计日志](docs/screenshots/admin-audit.png) |
+
+| 用户管理 | 设备管理 |
+| --- | --- |
+| ![合成测试用户管理](docs/screenshots/admin-users.png) | ![合成测试设备管理](docs/screenshots/admin-equipment.png) |
+
+截图均由 Playwright 使用明确标记为“合成测试”的数据生成，全部原图位于 [`docs/screenshots/`](docs/screenshots/)。
 
 ## 本地运行
 
@@ -127,19 +144,19 @@ npm run generate:api
 cd backend
 uv run ruff check .
 uv run mypy app
-uv run pytest
+uv run pytest --cov=app --cov-report=term-missing
 
 # 前端检查、单元测试、构建与端到端测试
 cd ..\frontend
 npm run lint
 npm run typecheck
-npm run test
+npm run test:coverage
 npm run build
 npx playwright install chromium
 npm run test:e2e
 ```
 
-完整的测试分层、PostgreSQL 并发测试开关和 E2E 合成数据说明见 [docs/testing.md](docs/testing.md)。
+后端覆盖率门槛为 85%，前端语句/行覆盖率门槛为 40%、函数为 45%、分支为 65%。完整的测试分层、PostgreSQL 并发测试开关、迁移验证、E2E 合成数据和截图采集命令见 [docs/testing.md](docs/testing.md)。
 
 ## 容器化部署
 
@@ -158,12 +175,21 @@ docker compose up --build -d
 - [功能与业务规则](docs/features.md)
 - [测试指南](docs/testing.md)
 - [部署与运维](docs/deployment.md)
+- [v1.0.0 小规模试运行计划](docs/pilot-testing.md)
+- [v1.0.0 发布说明](docs/release-notes-v1.0.0.md)
 - [ADR 0001：以设备行锁串行化预约写入](docs/adr/0001-equipment-row-lock.md)
 - [ADR 0002：使用服务端会话与 CSRF 双提交令牌](docs/adr/0002-server-side-sessions.md)
 
 ## 当前验证边界
 
-后端、前端与 Playwright E2E 均可在本机直接运行。当前交付环境的 Windows 工作站没有 Docker 和 Caddy，因此 Dockerfile、Compose 与 Caddyfile 已完成静态检查，但尚未在本机实际启动；首次正式部署前仍需在预发布环境执行容器启动和代理链路冒烟测试。
+后端、前端与 Playwright E2E 均可在本机直接运行。当前交付环境的 Windows 工作站没有 Docker 和 Caddy，因此 Dockerfile、Compose 与 Caddyfile 已完成静态检查，但尚未在本机实际启动；首次正式部署前仍需在预发布环境执行容器启动和代理链路冒烟测试。真人参与的 3～5 人试运行也尚未执行，计划与记录模板见 [docs/pilot-testing.md](docs/pilot-testing.md)。
+
+## 已知限制
+
+- 登录失败限制按规范化邮箱计数，不替代网关层的 IP 或全局限流。
+- 当前聚焦单校区共享设备目录，不包含统一身份认证、邮件通知或消息推送。
+- 生产并发一致性依赖 PostgreSQL 行锁；SQLite 仅适用于本地开发和自动测试。
+- 容器与反向代理链路尚未在本次交付环境实际启动，需在预发布环境完成首次冒烟。
 
 ## 许可证
 

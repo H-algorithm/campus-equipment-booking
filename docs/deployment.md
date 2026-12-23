@@ -23,7 +23,7 @@ Internet / Browser
 - `frontend`：多阶段构建生成 React 静态文件，由 Nginx 提供并支持 SPA 路由回退。
 - `caddy`：统一入口，压缩响应并反向代理 API、健康检查和前端页面。
 
-后端镜像以非 root 用户运行；前端 Nginx 增加 `X-Content-Type-Options`、`X-Frame-Options` 和 `Referrer-Policy` 响应头。
+后端镜像以非 root 用户运行。FastAPI 为 API 响应统一添加 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy` 和 `Permissions-Policy`；前端 Nginx 为静态页面与资源添加同样的安全头，并启用限制外部脚本、外部连接和页面嵌入的 CSP。
 
 ## 首次部署
 
@@ -44,6 +44,7 @@ Copy-Item .env.example .env
 - `COOKIE_SECURE`：HTTPS 环境必须为 `true`；仅本地 HTTP 调试时使用 `false`。
 - `ENVIRONMENT`：生产环境使用 `production`。
 - `SITE_ADDRESS`：本地 HTTP 可使用 `:80`；生产环境填写公开域名，例如 `booking.example.edu`。
+- `LOGIN_FAILURE_WINDOW_MINUTES`、`LOGIN_MAX_FAILURES`、`LOGIN_LOCKOUT_MINUTES`：按规范化邮箱限制连续登录失败；默认分别为 `15`、`5`、`15`，应根据学校账号策略和网关限流共同调整。
 
 `.env` 已被 `.gitignore` 排除，不得提交真实密码。仓库中的 `replace-with-...` 和 `change-this...` 都是必须替换的占位值。
 
@@ -69,6 +70,8 @@ docker compose logs migrate
 Invoke-RestMethod http://localhost:8080/health/live
 Invoke-RestMethod http://localhost:8080/health/ready
 ```
+
+`/health/ready` 会实际查询数据库；数据库不可用时返回 `503`，而不是继续把实例标记为就绪。
 
 若本机 8080 或 8443 已被占用，可在 `.env` 修改 `CADDY_HTTP_PORT` 和 `CADDY_HTTPS_PORT`。
 
@@ -105,7 +108,8 @@ Caddy 会根据 `SITE_ADDRESS` 请求并续期证书。生产部署通常需要�
 - `ALLOWED_ORIGINS` 必须与浏览器看到的协议、域名和端口完全一致，否则登录和写操作会因来源校验失败而返回 `403`。
 - Cookie 默认启用 `SameSite=Lax` 和可选 `Secure`，生产环境不得关闭 `COOKIE_SECURE`。
 - 初始管理员密码和数据库密码不得复用，也不得写入镜像、Compose 文件或版本库。
-- 应用目前没有内置限流和集中式密钥托管；面向公网部署前，应根据学校网络环境在网关层补充访问控制、限流、日志汇聚与备份策略。
+- 应用已内置按规范化邮箱计的登录失败限制：失败窗口内达到上限后会在锁定期间返回 `429` 和 `Retry-After`，成功登录会清除失败记录。未知邮箱同样受限制，避免通过错误响应差异探测账号。
+- 邮箱级限制不能替代 IP/全局限流，也不能阻止攻击者使用大量随机邮箱占用数据库；面向公网部署前仍应在网关或 WAF 层补充访问控制、IP/全局限流、集中式日志与密钥托管，并配置备份和监控策略。
 
 ## 本地占位配置说明
 

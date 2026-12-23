@@ -10,6 +10,7 @@ from sqlalchemy.engine import Engine
 from app.config import Settings, get_settings
 from app.database import build_engine, build_session_factory
 from app.errors import install_exception_handlers
+from app.middleware import SecurityHeadersMiddleware
 from app.routers import audit, auth, equipment, health, maintenance, reservations, users
 
 
@@ -47,6 +48,7 @@ def create_app(
             allow_headers=["Content-Type", "X-CSRF-Token"],
         )
 
+    app.add_middleware(SecurityHeadersMiddleware)
     install_exception_handlers(app)
     app.include_router(health.router)
 

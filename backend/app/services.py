@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from fastapi import Request
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.sql.elements import ColumnElement
@@ -13,9 +14,17 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.audit import record_audit
 from app.config import Settings
 from app.database import utcnow
-from app.errors import conflict, forbidden, invalid, not_found, unauthorized
+from app.errors import (
+    conflict,
+    forbidden,
+    invalid,
+    not_found,
+    too_many_requests,
+    unauthorized,
+)
 from app.models import (
     Equipment,
+    LoginAttempt,
     MaintenanceWindow,
     Reservation,
     ReservationStatus,
@@ -113,10 +122,76 @@ def create_session(
     return session_token, csrf_token, auth_session
 
 
-def authenticate(db: DbSession, email: str, password: str) -> User:
-    user = db.scalar(select(User).where(User.email == normalize_email(email)))
+def _lockout_seconds(
+    db: DbSession,
+    *,
+    email: str,
+    settings: Settings,
+    now: datetime,
+) -> int:
+    attempts = list(
+        db.scalars(
+            select(LoginAttempt)
+            .where(LoginAttempt.email == email)
+            .order_by(LoginAttempt.created_at.desc(), LoginAttempt.id.desc())
+            .limit(settings.login_max_failures)
+        ).all()
+    )
+    if len(attempts) < settings.login_max_failures:
+        return 0
+
+    newest = attempts[0].created_at
+    oldest = attempts[-1].created_at
+    if newest - oldest > timedelta(minutes=settings.login_failure_window_minutes):
+        return 0
+
+    remaining = newest + timedelta(minutes=settings.login_lockout_minutes) - now
+    if remaining <= timedelta(0):
+        return 0
+    return math.ceil(remaining.total_seconds())
+
+
+def authenticate(
+    db: DbSession,
+    email: str,
+    password: str,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> User:
+    normalized_email = normalize_email(email)
+    current_time = now or utcnow()
+    lockout_seconds = _lockout_seconds(
+        db,
+        email=normalized_email,
+        settings=settings,
+        now=current_time,
+    )
+    if lockout_seconds:
+        raise too_many_requests(
+            "Too many failed sign-in attempts. Try again later.",
+            retry_after_seconds=lockout_seconds,
+        )
+
+    user = db.scalar(select(User).where(User.email == normalized_email))
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
+        db.add(LoginAttempt(email=normalized_email, created_at=current_time))
+        db.flush()
+        lockout_seconds = _lockout_seconds(
+            db,
+            email=normalized_email,
+            settings=settings,
+            now=current_time,
+        )
+        db.commit()
+        if lockout_seconds:
+            raise too_many_requests(
+                "Too many failed sign-in attempts. Try again later.",
+                retry_after_seconds=lockout_seconds,
+            )
         raise unauthorized("The email or password is incorrect.")
+
+    db.execute(delete(LoginAttempt).where(LoginAttempt.email == normalized_email))
     return user
 
 

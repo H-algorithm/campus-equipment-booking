@@ -14,6 +14,7 @@ from app.security import hash_password
 E2E_PASSWORD = "SyntheticE2E!Password123"
 MEMBER_EMAIL = "synthetic-member@example.edu"
 MANAGER_EMAIL = "synthetic-manager@example.edu"
+ADMIN_EMAIL = "synthetic-admin@example.edu"
 EQUIPMENT_NAME = "合成测试投影仪"
 ASSET_TAG = "SYNTH-E2E-PROJ-001"
 
@@ -39,7 +40,14 @@ def seed_database(database_url: str) -> None:
                 password_hash=hash_password(E2E_PASSWORD),
                 is_active=True,
             )
-            db.add_all([member, manager])
+            admin = User(
+                email=ADMIN_EMAIL,
+                full_name="合成测试系统管理员",
+                role=Role.ADMIN,
+                password_hash=hash_password(E2E_PASSWORD),
+                is_active=True,
+            )
+            db.add_all([member, manager, admin])
             db.flush()
             db.add(
                 Equipment(

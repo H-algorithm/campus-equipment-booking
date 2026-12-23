@@ -42,7 +42,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run mypy app
-      - run: uv run pytest
+      - run: uv run pytest --cov=app --cov-report=term-missing
 
   frontend:
     runs-on: ubuntu-latest
@@ -71,7 +71,7 @@ jobs:
       - run: git diff --exit-code -- openapi.json src/api/schema.d.ts
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm run test
+      - run: npm run test:coverage
       - run: npm run build
 
   e2e:
