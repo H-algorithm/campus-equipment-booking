@@ -1,0 +1,1 @@
+"""Campus Equipment Booking API."""
